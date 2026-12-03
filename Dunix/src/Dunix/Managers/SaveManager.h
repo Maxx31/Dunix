@@ -8,6 +8,15 @@
 
 namespace Dunix
 {
+    struct ProjectConfig
+    {
+        int FormatVersion = 1;
+        std::string Name;
+        //std::string AssetDirectory = "Assets";
+        //std::string StartScene;
+    };
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ProjectConfig, FormatVersion, Name)
+    
     class DUNIX_API SaveManager
     {
     public:

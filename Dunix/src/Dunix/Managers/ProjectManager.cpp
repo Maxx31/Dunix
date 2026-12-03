@@ -2,6 +2,9 @@
 #include "ProjectManager.h"
 
 #include <filesystem>
+#include <fstream>
+
+#include "SaveManager.h"
 
 using directory_iterator = std::filesystem::directory_iterator;
 using recursive_directory_iterator = std::filesystem::recursive_directory_iterator;
@@ -28,28 +31,47 @@ namespace Dunix
         return projects;
     }
     
-    void ProjectManager::CreateProjectInLocalPathWithName(std::string name, std::string projectPath)
+    void ProjectManager::CreateProjectInLocalPathWithName(const std::string& name, const std::string& projectPath)
     {
         if (projectPath == " ")
         {
-            if (std::filesystem::create_directory(name) == false)
+            if (std::filesystem::create_directory(name))
+            {
+                std::filesystem::create_directory(name + "/Assets");
+                std::filesystem::create_directory(name + "/Assets/Scenes");
+                
+                ProjectConfig config;
+                config.Name = name;
+                
+                std::ofstream file(std::filesystem::path(name) / (name + ".dxprj"));
+                file << nlohmann::json(config).dump(4);
+            }
+            else
             {
                 DX_ERROR("Create directory for the project failed");
+                return;
             }
         }
         else
         {
-            //Create project in this specific path
+            //Custom project path 
         }
         
         m_ProjectPath = name;
         m_ProjectSelected = true;
     }
 
-    void ProjectManager::OpenProjectWithLocalPath(const std::string& path)
+    void ProjectManager::OpenProjectWithLocalPath(const std::string& name, const std::string& projectPath )
     {
-        m_ProjectPath = path;
-        m_ProjectSelected = true;
+        if (std::filesystem::exists(name))
+        {
+            m_ProjectPath = name;
+            m_ProjectSelected = true;
+        }
+        else
+        {
+            DX_CORE_ERROR("No project with name" + name);
+        }
     }
 
     std::string ProjectManager::GetProjectFiles()

@@ -16,8 +16,8 @@ namespace Dunix
         
         std::vector<std::string> GetAllProjects();
         
-        void CreateProjectInLocalPathWithName(std::string name, std::string projectPath = " ");
-        void OpenProjectWithLocalPath(const std::string& path);
+        void CreateProjectInLocalPathWithName(const std::string& name, const std::string& projectPath = " ");
+        void OpenProjectWithLocalPath(const std::string& name, const std::string& projectPath = " ");
         
         bool IsProjectSelected() const {return m_ProjectSelected;}
         

@@ -16,20 +16,41 @@ namespace Dunix
         
         if (ImGui::Button("Create Project"))
         {
-            //Didn't find build-in Imgui way of opening directory selection
-            //In here need to open input window for user to enter name of project, in the future full path and open explorer window
-            ProjectManager::Get().CreateProjectInLocalPathWithName("DunixProject");
+            m_PendingAction = EProjectAction::Create;
+            ImGui::OpenPopup("Project Name");
         }
         if (ImGui::Button("Open Project"))
-        {   
-            //Here need to add a full UI with all available project
-            if (ImGui::BeginPopupModal("ThePopup")) {
-                // Draw popup contents.
-                ImGui::EndPopup();
-            }
-            ProjectManager::Get().OpenProjectWithLocalPath("Test");
+        {
+            m_PendingAction = EProjectAction::Open;
+            ImGui::OpenPopup("Project Name");
         }
         
+        OpenProjectNamePopup();
         ImGui::End();
+    }
+
+    void ProjectSelectionPanel::OpenProjectNamePopup()
+    {
+        if (ImGui::BeginPopupModal("Project Name", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+        {
+            ImGui::InputText("Name", m_ProjectName, sizeof(m_ProjectName));
+            
+            const char* confirmLabel = (m_PendingAction == EProjectAction::Create) ? "Create" : "Open";
+            if (ImGui::Button(confirmLabel) && m_ProjectName[0] != '\0')
+            {
+                if (m_PendingAction == EProjectAction::Create)
+                    ProjectManager::Get().CreateProjectInLocalPathWithName(m_ProjectName);
+                else if (m_PendingAction == EProjectAction::Open)
+                    ProjectManager::Get().OpenProjectWithLocalPath(m_ProjectName);
+
+                m_ProjectName[0] = '\0';
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Cancel"))
+                ImGui::CloseCurrentPopup();
+
+            ImGui::EndPopup();
+        }
     }
 }

@@ -2,11 +2,48 @@
 
 #include "Dunix/Core/Core.h"
 #include "Dunix/Utils/UUID.h"
+
 #include <glm/glm.hpp>
+#include <nlohmann/json.hpp>
 #include <string>
+
+// GLM types need conversions before the component JSON macros use them.
+namespace glm
+{
+    inline void to_json(nlohmann::json& j, const vec3& value)
+    {
+        j = nlohmann::json::array({ value.x, value.y, value.z });
+    }
+
+    inline void from_json(const nlohmann::json& j, vec3& value)
+    {
+        value = vec3(j.at(0).get<float>(), j.at(1).get<float>(), j.at(2).get<float>());
+    }
+
+    inline void to_json(nlohmann::json& j, const vec4& value)
+    {
+        j = nlohmann::json::array({ value.x, value.y, value.z, value.w });
+    }
+
+    inline void from_json(const nlohmann::json& j, vec4& value)
+    {
+        value = vec4(j.at(0).get<float>(), j.at(1).get<float>(),
+            j.at(2).get<float>(), j.at(3).get<float>());
+    }
+}
 
 namespace Dunix
 {
+    inline void to_json(nlohmann::json& j, const UUID& id)
+    {
+        j = id.Value();
+    }
+
+    inline void from_json(const nlohmann::json& j, UUID& id)
+    {
+        id = UUID(j.get<uint64_t>());
+    }
+
     struct IDComponent
     {
         IDComponent() = default;
@@ -15,6 +52,7 @@ namespace Dunix
 
         UUID ID;
     };
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(IDComponent, ID)
     
     struct TagComponent
     {
@@ -24,6 +62,7 @@ namespace Dunix
 
         std::string Name;
     };
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(TagComponent, Name)
     
     struct TransformComponent
     {
@@ -37,6 +76,7 @@ namespace Dunix
         glm::vec3 Rotation{ 0.0f };
         glm::vec3 Scale{ 1.0f };
     };
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(TransformComponent, Position, Rotation, Scale)
 
     struct CubeRendererComponent
     {
@@ -49,6 +89,8 @@ namespace Dunix
         glm::vec4 Color{ 1.0f };
         const class Texture3D* Texture = nullptr;
     };
+    // Resource pointers require persistent asset references before they can be saved.
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(CubeRendererComponent, Color)
 
     struct MeshRendererComponent
     {
@@ -61,4 +103,5 @@ namespace Dunix
         SharedPtr<class Model> ModelAsset = nullptr;
         glm::vec4 Color{ 1.0f };
     };
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(MeshRendererComponent, Color)
 }
