@@ -2,6 +2,7 @@
 #include "AssetManager.h"
 
 #include "ModelImporter.h"
+#include "Dunix/Renderer/Texture.h"
 
 namespace Dunix
 {
@@ -24,5 +25,25 @@ namespace Dunix
         }
 
         return model;
+    }
+
+    SharedPtr<Texture3D> AssetManager::LoadTexture(const std::string& inFilename)
+    {
+        static std::unordered_map<std::string, WeakPtr<Texture3D>> loadedTextures;
+
+        if (auto it = loadedTextures.find(inFilename); it != loadedTextures.end())
+        {
+            if (SharedPtr<Texture3D> texture = it->second.lock())
+                return texture;
+        }
+
+        SharedPtr<Texture3D> texture = Texture3D::Create(inFilename);
+
+        if (texture)
+        {
+            loadedTextures[inFilename] = texture;
+        }
+
+        return texture;
     }
 }

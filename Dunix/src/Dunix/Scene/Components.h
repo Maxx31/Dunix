@@ -83,14 +83,15 @@ namespace Dunix
         CubeRendererComponent() = default;
         CubeRendererComponent(const glm::vec4& color)
             : Color(color) {}
-        CubeRendererComponent(const glm::vec4& color, const class Texture3D* texture)
-            : Color(color), Texture(texture) {}
+        CubeRendererComponent(const glm::vec4& color, const SharedPtr<class Texture3D>& texture, const std::string& texturePath)
+            : Color(color), Texture(texture), TexturePath(texturePath) {}
 
         glm::vec4 Color{ 1.0f };
-        const class Texture3D* Texture = nullptr;
+        SharedPtr<class Texture3D> Texture = nullptr;
+        std::string TexturePath;
     };
-    // Resource pointers require persistent asset references before they can be saved.
-    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(CubeRendererComponent, Color)
+    // Only the path is saved, the texture itself is loaded again from it
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(CubeRendererComponent, Color, TexturePath)
 
     struct MeshRendererComponent
     {
@@ -99,9 +100,12 @@ namespace Dunix
             : ModelAsset(model) {}
         MeshRendererComponent(const SharedPtr<class Model>& model, const glm::vec4& color)
             : ModelAsset(model), Color(color) {}
+        MeshRendererComponent(const SharedPtr<class Model>& model, const std::string& modelPath, const glm::vec4& color)
+            : ModelAsset(model), ModelPath(modelPath), Color(color) {}
 
         SharedPtr<class Model> ModelAsset = nullptr;
+        std::string ModelPath;
         glm::vec4 Color{ 1.0f };
     };
-    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(MeshRendererComponent, Color)
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(MeshRendererComponent, ModelPath, Color)
 }

@@ -1,16 +1,17 @@
 #include "dxpch.h"
 #include "ProjectManager.h"
 
-#include <filesystem>
-#include <fstream>
+#include <algorithm>
+#include <nlohmann/json.hpp>
 
 #include "SaveManager.h"
 
-using directory_iterator = std::filesystem::directory_iterator;
-using recursive_directory_iterator = std::filesystem::recursive_directory_iterator;
-
 namespace Dunix
 {
+    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ProjectConfig, FormatVersion, Name, AssetDirectory, StartScene)
+
+    static constexpr int CurrentProjectFormatVersion = 1;
+
     ProjectManager* ProjectManager::m_Instance = nullptr;
 
     ProjectManager::ProjectManager()
@@ -23,78 +24,126 @@ namespace Dunix
         m_Instance = nullptr;
     }
 
-    std::vector<std::string> ProjectManager::GetAllProjects()
+    std::vector<std::filesystem::path> ProjectManager::FindProjects() const
     {
-        std::vector<std::string> projects;
-        for (const auto& dirEntry : directory_iterator(std::filesystem::current_path()))
-            projects.push_back(dirEntry.path().string());
+        std::vector<std::filesystem::path> projects;
+
+        std::error_code error;
+        for (const auto& projectFolder : std::filesystem::directory_iterator(ProjectsDirectory, error))
+        {
+            if (!projectFolder.is_directory(error))
+                continue;
+
+            for (const auto& file : std::filesystem::directory_iterator(projectFolder.path(), error))
+            {
+                if (file.path().extension() == ProjectExtension)
+                {
+                    projects.push_back(file.path());
+                    break;
+                }
+            }
+        }
+
+        std::sort(projects.begin(), projects.end());
         return projects;
     }
-    
-    void ProjectManager::CreateProjectInLocalPathWithName(const std::string& name, const std::string& projectPath)
+
+    bool ProjectManager::CreateProject(const std::string& name, const std::filesystem::path& location)
     {
-        if (projectPath == " ")
+        const std::filesystem::path projectDirectory = location / name;
+        if (std::filesystem::exists(projectDirectory))
         {
-            if (std::filesystem::create_directory(name))
-            {
-                std::filesystem::create_directory(name + "/Assets");
-                std::filesystem::create_directory(name + "/Assets/Scenes");
-                
-                ProjectConfig config;
-                config.Name = name;
-                
-                std::ofstream file(std::filesystem::path(name) / (name + ".dxprj"));
-                file << nlohmann::json(config).dump(4);
-            }
-            else
-            {
-                DX_ERROR("Create directory for the project failed");
-                return;
-            }
+            DX_CORE_ERROR("Project folder {} already exists", projectDirectory.string());
+            return false;
         }
-        else
+
+        ProjectConfig config;
+        config.Name = name;
+
+        std::error_code error;
+        std::filesystem::create_directories(projectDirectory / config.AssetDirectory / "Scenes", error);
+        if (error)
         {
-            //Custom project path 
+            DX_CORE_ERROR("Failed to create folders for project {}: {}", name, error.message());
+            return false;
         }
-        
-        m_ProjectPath = name;
+
+        const std::filesystem::path projectFile = projectDirectory / (name + ProjectExtension);
+        if (!SaveManager::WriteJsonFile(projectFile, nlohmann::json(config)))
+        {
+            DX_CORE_ERROR("Failed to write project file {}", projectFile.string());
+            return false;
+        }
+
+        m_Config = config;
+        m_ProjectFile = projectFile;
         m_ProjectSelected = true;
+        return true;
     }
 
-    void ProjectManager::OpenProjectWithLocalPath(const std::string& name, const std::string& projectPath )
+    bool ProjectManager::OpenProject(const std::filesystem::path& projectFile)
     {
-        if (std::filesystem::exists(name))
+        std::optional<nlohmann::json> projectJson = SaveManager::ReadJsonFile(projectFile);
+        if (!projectJson)
         {
-            m_ProjectPath = name;
-            m_ProjectSelected = true;
+            DX_CORE_ERROR("Can't read project file {}", projectFile.string());
+            return false;
         }
-        else
+
+        ProjectConfig config;
+        try
         {
-            DX_CORE_ERROR("No project with name" + name);
+            config = projectJson->get<ProjectConfig>();
         }
-    }
+        catch (const nlohmann::json::exception& e)
+        {
+            DX_CORE_ERROR("Project file {} is broken: {}", projectFile.string(), e.what());
+            return false;
+        }
 
-    std::string ProjectManager::GetProjectFiles()
-    {
-        //Here need to check if what type of object it is and parse it
-        std::vector<std::string> projects;
-        for (const auto& dirEntry : directory_iterator(std::filesystem::current_path()))
-            projects.push_back(dirEntry.path().string());
-        
-        return "";
-    }
+        if (config.FormatVersion > CurrentProjectFormatVersion)
+        {
+            DX_CORE_ERROR("Project {} was saved by a newer version of Dunix", projectFile.string());
+            return false;
+        }
 
-    void ProjectManager::SetProjectPath(const std::string& inProjectPath)
-    {
-        m_ProjectPath = inProjectPath; 
+        m_Config = config;
+        m_ProjectFile = projectFile;
         m_ProjectSelected = true;
+        return true;
     }
 
-    void ProjectManager::CreateFolder(const std::string& inName)
+    bool ProjectManager::SaveProject()
     {
-        if (std::filesystem::create_directory(inName) == false)
+        if (!m_ProjectSelected)
+            return false;
+
+        m_Config.FormatVersion = CurrentProjectFormatVersion;
+        if (!SaveManager::WriteJsonFile(m_ProjectFile, nlohmann::json(m_Config)))
         {
-            DX_ERROR("Create new folder failed");
+            DX_CORE_ERROR("Failed to save project file {}", m_ProjectFile.string());
+            return false;
         }
+        return true;
+    }
+
+    std::string ProjectManager::ToProjectRelativePath(const std::filesystem::path& path) const
+    {
+        return path.lexically_relative(GetProjectDirectory()).generic_string();
+    }
+
+    std::filesystem::path ProjectManager::CreateFolder(const std::filesystem::path& parent, const std::string& name)
+    {
+        std::filesystem::path folder = parent / name;
+        for (int i = 1; std::filesystem::exists(folder); ++i)
+            folder = parent / (name + " (" + std::to_string(i) + ")");
+
+        std::error_code error;
+        if (!std::filesystem::create_directory(folder, error))
+        {
+            DX_CORE_ERROR("Failed to create folder {}: {}", folder.string(), error.message());
+            return {};
+        }
+        return folder;
     }
 }

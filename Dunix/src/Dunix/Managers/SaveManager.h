@@ -2,41 +2,41 @@
 
 #include "Dunix/Core/Core.h"
 #include "Dunix/Core/Log.h"
+#include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <nlohmann/json.hpp>
 
 namespace Dunix
 {
-    struct ProjectConfig
-    {
-        int FormatVersion = 1;
-        std::string Name;
-        //std::string AssetDirectory = "Assets";
-        //std::string StartScene;
-    };
-    NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ProjectConfig, FormatVersion, Name)
-    
+    class Scene;
+
     class DUNIX_API SaveManager
     {
     public:
         SaveManager();
         virtual ~SaveManager();
-        
-        nlohmann::json ConvertSceneToJson(SharedPtr<class Scene> Scene);
-        SharedPtr<class Scene> ConvertJsonToScene(nlohmann::json Json);
-        
+
+        static constexpr const char* SceneExtension = ".dscene";
+
+        nlohmann::json ConvertSceneToJson(const SharedPtr<Scene>& scene);
+        SharedPtr<Scene> ConvertJsonToScene(const nlohmann::json& sceneJson);
+
+        bool SaveScene(const SharedPtr<Scene>& scene, const std::filesystem::path& path);
+        SharedPtr<Scene> LoadScene(const std::filesystem::path& path);
+
+        static bool WriteJsonFile(const std::filesystem::path& path, const nlohmann::json& data);
+        static std::optional<nlohmann::json> ReadJsonFile(const std::filesystem::path& path);
+
         static SaveManager& Get()
         {
-            if (!m_Instance){ DX_CORE_ERROR("Save manager instance is null!");} 
+            if (!m_Instance){ DX_CORE_ERROR("Save manager instance is null!");}
             return *m_Instance;
         }
 
     private:
         static SaveManager* m_Instance;
-        
-        std::string m_ProjectPath;
-        bool m_ProjectSelected = false;
     };
 
     inline std::unique_ptr<SaveManager> CreateSaveManager()

@@ -93,7 +93,7 @@ namespace Dunix
             int entityID = static_cast<int>(entity);
 
             if (cube.Texture)
-                Renderer3D::DrawCube(transform.Position, transform.Scale, cube.Texture, entityID);
+                Renderer3D::DrawCube(transform.Position, transform.Scale, cube.Texture.get(), entityID);
             else
                 Renderer3D::DrawCube(transform.Position, transform.Scale, cube.Color, entityID);
         }

@@ -1,0 +1,6 @@
+{
+    "AssetDirectory": "Assets",
+    "FormatVersion": 1,
+    "Name": "Testing",
+    "StartScene": "Assets/Scenes/Main.dscene"
+}

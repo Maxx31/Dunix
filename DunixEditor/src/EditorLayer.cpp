@@ -31,6 +31,9 @@ namespace Dunix {
         m_Camera->SetRotation(glm::vec3(0.0f, 30.0f, 0.0f)); // looking along -Z
 
         m_ContentBrowserPanel = std::make_shared<ContentBrowserPanel>();
+        m_ContentBrowserPanel->SetOnSceneOpened([this](const std::filesystem::path& path) { OpenScene(path); });
+
+        m_ProjectSelectionPanel.SetOnProjectOpened([this]() { OnProjectOpened(); });
     }
 
     EditorLayer::~EditorLayer()
@@ -50,21 +53,107 @@ namespace Dunix {
         };
 
         m_Framebuffer = Framebuffer::Create(fbSpec);
-        NewScene();
+
+        //Empty until a project is opened
+        m_ActiveScene = std::make_shared<Scene>();
+        m_SceneHierarchyPanel.SetNewContext(m_ActiveScene);
+    }
+
+    void EditorLayer::OnProjectOpened()
+    {
+        ProjectManager& projectManager = ProjectManager::Get();
+        m_ContentBrowserPanel->SetRootDirectory(projectManager.GetAssetDirectory());
+
+        const std::string& startScene = projectManager.GetConfig().StartScene;
+        if (startScene.empty() || !OpenScene(projectManager.GetProjectDirectory() / startScene))
+            NewScene();
+    }
+
+    void EditorLayer::SaveProject()
+    {
+        ProjectManager& projectManager = ProjectManager::Get();
+
+        if (!m_ActiveScenePath.empty())
+        {
+            SaveManager::Get().SaveScene(m_ActiveScene, m_ActiveScenePath);
+            projectManager.GetConfig().StartScene = projectManager.ToProjectRelativePath(m_ActiveScenePath);
+        }
+
+        projectManager.SaveProject();
     }
 
     void EditorLayer::NewScene()
     {
         m_ActiveScene = std::make_shared<Scene>();
+        m_ActiveScenePath.clear();
+        m_HoveredEntity = {};
         m_SceneHierarchyPanel.SetNewContext(m_ActiveScene);
 
         CreateDefaultScene();
     }
 
-    void EditorLayer::SaveActiveScene()
+    bool EditorLayer::OpenScene(const std::filesystem::path& path)
     {
-         nlohmann::json ActiveSceneJson = SaveManager::Get().ConvertSceneToJson(m_ActiveScene);
-        //Put active scene json to content browser
+        SharedPtr<Scene> scene = SaveManager::Get().LoadScene(path);
+        if (!scene)
+            return false;
+
+        m_ActiveScene = scene;
+        m_ActiveScenePath = path;
+        m_HoveredEntity = {};
+        m_SceneHierarchyPanel.SetNewContext(m_ActiveScene);
+        return true;
+    }
+
+    void EditorLayer::SaveScene()
+    {
+        //Scene was never saved, ask for a name first
+        if (m_ActiveScenePath.empty())
+        {
+            m_OpenSaveScenePopup = true;
+            return;
+        }
+
+        SaveManager::Get().SaveScene(m_ActiveScene, m_ActiveScenePath);
+    }
+
+    bool EditorLayer::SaveSceneAs(const std::string& name)
+    {
+        ProjectManager& projectManager = ProjectManager::Get();
+
+        if (name.find_first_of("\\/:*?\"<>|") != std::string::npos)
+        {
+            m_SaveSceneError = "Name can't contain \\ / : * ? \" < > |";
+            return false;
+        }
+
+        const std::filesystem::path scenesDirectory = projectManager.GetAssetDirectory() / "Scenes";
+        const std::filesystem::path path = scenesDirectory / (name + SaveManager::SceneExtension);
+
+        if (std::filesystem::exists(path))
+        {
+            m_SaveSceneError = "Scene with this name already exists";
+            return false;
+        }
+
+        std::error_code error;
+        std::filesystem::create_directories(scenesDirectory, error);
+
+        if (!SaveManager::Get().SaveScene(m_ActiveScene, path))
+        {
+            m_SaveSceneError = "Failed to save scene, check the log";
+            return false;
+        }
+
+        m_ActiveScenePath = path;
+
+        //First saved scene becomes the one that opens with the project
+        if (projectManager.GetConfig().StartScene.empty())
+        {
+            projectManager.GetConfig().StartScene = projectManager.ToProjectRelativePath(path);
+            projectManager.SaveProject();
+        }
+        return true;
     }
 
     void EditorLayer::CreateDefaultScene()
@@ -82,7 +171,8 @@ namespace Dunix {
         grassTransform.Scale = glm::vec3(15.0f, 1.0f, 15.0f);
         grass.AddComponent<CubeRendererComponent>(glm::vec4{ 0.145f, 0.710f, 0.082f, 1.0f });
 
-        SharedPtr<Model> testModel = AssetManager::LoadModel("assets/models/HumanMesh.obj");
+        const std::string testModelPath = "assets/models/HumanMesh.obj";
+        SharedPtr<Model> testModel = AssetManager::LoadModel(testModelPath);
         if (testModel)
         {
             Entity importedModel = m_ActiveScene->CreateEntity("HumanMesh");
@@ -90,7 +180,7 @@ namespace Dunix {
             modelTransform.Position = glm::vec3(-5.0f, 0.0f, 0.0f);
             modelTransform.Rotation = glm::vec3(0.0f);
             modelTransform.Scale = glm::vec3(0.2f);
-            importedModel.AddComponent<MeshRendererComponent>(testModel, glm::vec4{ 1.0f, 0.85f, 0.25f, 1.0f });
+            importedModel.AddComponent<MeshRendererComponent>(testModel, testModelPath, glm::vec4{ 1.0f, 0.85f, 0.25f, 1.0f });
         }
     }
 
@@ -137,6 +227,11 @@ namespace Dunix {
         
         if (ProjectManager::Get().IsProjectSelected())
         {
+            if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_S))
+                SaveScene();
+            if (ImGui::IsKeyChordPressed(ImGuiMod_Ctrl | ImGuiKey_N))
+                NewScene();
+
             DrawEditorElements();
         }
         else
@@ -359,8 +454,9 @@ namespace Dunix {
         DrawSceneViewport();
         m_SceneHierarchyPanel.OnImGuiRender();
         
-        //In Content browser need to provide info about current folder and files
         m_ContentBrowserPanel->OnImGuiRender();
+
+        DrawSaveScenePopup();
     }
 
     void EditorLayer::DrawSceneViewport()
@@ -407,15 +503,60 @@ namespace Dunix {
         {
             if (ImGui::BeginMenu("File"))
             {
-                if (ImGui::MenuItem("New Scene"))
+                if (ImGui::MenuItem("New Scene", "Ctrl+N"))
                     NewScene();
+                if (ImGui::MenuItem("Save Scene", "Ctrl+S"))
+                    SaveScene();
+                if (ImGui::MenuItem("Save Scene As..."))
+                    m_OpenSaveScenePopup = true;
+
+                ImGui::Separator();
+
+                if (ImGui::MenuItem("Save Project"))
+                    SaveProject();
 
                 ImGui::EndMenu();
             }
             ImGui::EndMenuBar();
         }
 
+        const std::string sceneName = m_ActiveScenePath.empty() ? "Untitled" : m_ActiveScenePath.stem().string();
+        ImGui::Text("%s - %s", ProjectManager::Get().GetConfig().Name.c_str(), sceneName.c_str());
+
         ImGui::End();
+    }
+
+    void EditorLayer::DrawSaveScenePopup()
+    {
+        //OpenPopup has to be called from the same window as BeginPopupModal, not from the menu
+        if (m_OpenSaveScenePopup)
+        {
+            m_OpenSaveScenePopup = false;
+            m_SaveSceneError.clear();
+            ImGui::OpenPopup("Save Scene");
+        }
+
+        if (ImGui::BeginPopupModal("Save Scene", nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+        {
+            ImGui::InputText("Scene Name", m_SceneNameBuffer, sizeof(m_SceneNameBuffer));
+
+            if (!m_SaveSceneError.empty())
+                ImGui::TextColored(ImVec4(0.9f, 0.3f, 0.3f, 1.0f), "%s", m_SaveSceneError.c_str());
+
+            if (ImGui::Button("Save") && m_SceneNameBuffer[0] != '\0')
+            {
+                if (SaveSceneAs(m_SceneNameBuffer))
+                {
+                    m_SceneNameBuffer[0] = '\0';
+                    ImGui::CloseCurrentPopup();
+                }
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Cancel"))
+                ImGui::CloseCurrentPopup();
+
+            ImGui::EndPopup();
+        }
     }
 
     void EditorLayer::EndDockspace()

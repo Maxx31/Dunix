@@ -17,6 +17,9 @@
 #include "Dunix/Renderer/Camera.h"
 #include "Dunix/Renderer/RenderCommand.h"
 
+#include <filesystem>
+#include <string>
+
 namespace Dunix
 {
 	class EditorLayer : public Layer
@@ -38,9 +41,14 @@ namespace Dunix
 		bool OnMousePressed(MouseButtonPressedEvent& e);
 		bool OnMouseReleased(MouseButtonReleasedEvent& e);
 
+		void OnProjectOpened();
+		void SaveProject();
+
 		void NewScene();
-		void SaveActiveScene();
-		
+		bool OpenScene(const std::filesystem::path& path);
+		void SaveScene();
+		bool SaveSceneAs(const std::string& name);
+
 		void CreateDefaultScene();
 		void UpdateCameraPosition(float dt);
 		void CheckForHoveredEntity();
@@ -54,6 +62,7 @@ namespace Dunix
 
 		void DrawSceneViewport();
 		void DrawTopPanel();
+		void DrawSaveScenePopup();
 		void EndDockspace();
 
 	private:
@@ -67,8 +76,13 @@ namespace Dunix
 
 		SharedPtr<class Texture3D> m_TestTexture;
 		SharedPtr<class Scene> m_ActiveScene;
+		std::filesystem::path m_ActiveScenePath;
 
 		Entity m_HoveredEntity;
+
+		bool m_OpenSaveScenePopup = false;
+		char m_SceneNameBuffer[128] = "";
+		std::string m_SaveSceneError;
 
 		bool  m_ViewportFocused = false;
 		bool  m_ViewportHovered = false;
